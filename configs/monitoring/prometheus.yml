@@ -1,6 +1,17 @@
 # Prometheus asks the Blackbox exporter (hq-mon-bb) to probe the lab.
 global:
   scrape_interval: 15s
+  evaluation_interval: 15s
+
+# Alert rules (configs/monitoring/alert-rules.yml)
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+# Where to send alerts (hq-mon-am)
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [172.30.30.103:9093]
 
 scrape_configs:
   # Ping each site: edge router, L3 switch, user PC

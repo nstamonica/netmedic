@@ -82,6 +82,15 @@ topology:
         - 9090:9090
       binds:
         - configs/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+        - configs/monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    # Alertmanager: receives alerts from Prometheus. mgmt network only.
+    hq-mon-am:
+      image: prom/alertmanager:v0.27.0
+      mgmt-ipv4: 172.30.30.103
+      ports:
+        - 9093:9093
+      binds:
+        - configs/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
 
     # ---------- BRA (10.2.0.0/16, AS 65002) ----------
     bra-r1:
