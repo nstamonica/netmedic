@@ -74,6 +74,14 @@ topology:
         - ip route add 10.1.0.0/16 via 10.1.99.1
         - ip route add 10.2.0.0/16 via 10.1.99.1
         - ip route add 10.3.0.0/16 via 10.1.99.1
+    # Prometheus: mgmt network only. Asks hq-mon-bb to run the probes.
+    hq-mon-prom:
+      image: prom/prometheus:v3.0.0
+      mgmt-ipv4: 172.30.30.102
+      ports:
+        - 9090:9090
+      binds:
+        - configs/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
 
     # ---------- BRA (10.2.0.0/16, AS 65002) ----------
     bra-r1:

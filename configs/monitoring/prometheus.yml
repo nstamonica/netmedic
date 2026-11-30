@@ -1,0 +1,45 @@
+# Prometheus asks the Blackbox exporter (hq-mon-bb) to probe the lab.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  # Ping each site: edge router, L3 switch, user PC
+  - job_name: site_ping
+    metrics_path: /probe
+    params:
+      module: [icmp]
+    static_configs:
+      - targets: [10.1.255.1, 10.1.255.2, 10.1.10.10]
+        labels: {site: hq}
+      - targets: [10.2.255.1, 10.2.255.2, 10.2.10.10]
+        labels: {site: bra}
+      - targets: [10.3.255.1, 10.3.255.2, 10.3.10.10]
+        labels: {site: brb}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 172.30.30.101:9115
+
+  # Load the demo app
+  - job_name: app_http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: [http://10.1.20.20:30080]
+        labels: {site: hq}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 172.30.30.101:9115
+
+  # Is the Blackbox exporter itself alive?
+  - job_name: blackbox
+    static_configs:
+      - targets: [172.30.30.101:9115]
