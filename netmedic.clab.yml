@@ -91,6 +91,19 @@ topology:
         - 9093:9093
       binds:
         - configs/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    # Grafana: dashboards on top of Prometheus. mgmt network only.
+    hq-mon-graf:
+      image: grafana/grafana:11.3.0
+      mgmt-ipv4: 172.30.30.104
+      ports:
+        - 3000:3000
+      env:
+        GF_AUTH_ANONYMOUS_ENABLED: "true"
+        GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      binds:
+        - configs/monitoring/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+        - configs/monitoring/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+        - configs/monitoring/grafana/netmedic-overview.json:/etc/grafana/dashboards/netmedic-overview.json:ro
 
     # ---------- BRA (10.2.0.0/16, AS 65002) ----------
     bra-r1:
