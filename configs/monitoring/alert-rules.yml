@@ -1,0 +1,39 @@
+# Alert rules. Prometheus checks these every 15s.
+groups:
+  - name: netmedic
+    rules:
+      # Every ping target at a site is failing = the whole site is cut off
+      - alert: SiteUnreachable
+        expr: max by (site) (probe_success{job="site_ping"}) == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Site {{ $labels.site }} is unreachable"
+
+      # One device not answering (but the site might be fine)
+      - alert: HostUnreachable
+        expr: probe_success{job="site_ping"} == 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} at {{ $labels.site }} is not answering ping"
+
+      # Demo app not loading
+      - alert: AppDown
+        expr: probe_success{job="app_http"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Demo app at {{ $labels.instance }} is not loading"
+
+      # The prober itself is dead, so the other results can't be trusted
+      - alert: ProbeDown
+        expr: up{job="blackbox"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Blackbox exporter is down"

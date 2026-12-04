@@ -1,0 +1,9 @@
+# Grafana reads its data from Prometheus (hq-mon-prom).
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://172.30.30.102:9090
+    isDefault: true

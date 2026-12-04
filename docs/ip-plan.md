@@ -80,3 +80,18 @@ Kubernetes' own ranges stay inside the cluster and are never routed on the lab n
 | 10.96.0.0/16 | Service IPs |
 
 The cluster node routes only the 3 site blocks (10.1.0.0/16, 10.2.0.0/16, 10.3.0.0/16) via 10.1.20.1, not all of 10.0.0.0/8. WSL's DNS server is at 10.255.255.254, and a 10.0.0.0/8 route would send DNS lookups into the lab.
+
+## Monitoring (Phase 3)
+
+Monitoring boxes use .101 and up on the management network, away from the site pattern above.
+
+| Device | Mgmt IP | Lab IP | UI | Notes |
+|---|---|---|---|---|
+| hq-mon-bb | 172.30.30.101 | 10.1.99.10/24 (eth1) | | Blackbox exporter, plugged into hq-sw1 eth6 (VLAN 99) |
+| hq-mon-prom | 172.30.30.102 | | localhost:9090 | Prometheus, mgmt network only |
+| hq-mon-am | 172.30.30.103 | | localhost:9093 | Alertmanager, mgmt network only |
+| hq-mon-graf | 172.30.30.104 | | localhost:3000 | Grafana, mgmt network only |
+
+Like the cluster node, hq-mon-bb routes only the 3 site blocks via 10.1.99.1, not 10.0.0.0/8 or 10.255.0.0/16, because of WSL's DNS at 10.255.255.254.
+
+VLAN 99 hosts count up from .10 (.10 = hq-mon-bb).

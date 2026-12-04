@@ -1,0 +1,8 @@
+# Load every dashboard file in /etc/grafana/dashboards into the NetMedic folder.
+apiVersion: 1
+providers:
+  - name: netmedic
+    folder: NetMedic
+    type: file
+    options:
+      path: /etc/grafana/dashboards

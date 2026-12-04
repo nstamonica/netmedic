@@ -1,0 +1,17 @@
+# Alertmanager: decides what happens to alerts from Prometheus.
+route:
+  receiver: incident-engine
+  group_by: [alertname, site]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  # Phase 5: a webhook to the incident engine goes here.
+  - name: incident-engine
+
+# If a whole site is down, don't also alert on each device in it.
+inhibit_rules:
+  - source_matchers: [alertname="SiteUnreachable"]
+    target_matchers: [alertname="HostUnreachable"]
+    equal: [site]

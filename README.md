@@ -5,6 +5,7 @@ A 3-site network (HQ, Branch A, Branch B) running in Containerlab with FRRouting
 - **Inside each site:** edge router + layer-3 switch, OSPF, VLANs 10 (users), 20 (servers), 30 (guest), 99 (management)
 - **Between sites:** eBGP, HQ is the hub
 - **Demo app:** web (nginx) + api (Python) on Kubernetes (kind) at HQ, 10.1.20.20
+- **Monitoring:** Blackbox exporter + Prometheus + Alertmanager + Grafana. Cutting a WAN link fires a `SiteUnreachable` alert
 - **Plan and reasons:** `docs/ip-plan.md`, `docs/design.md`, `diagrams/topology.md`
 
 ## Run it
@@ -43,6 +44,44 @@ sudo docker exec clab-netmedic-bra-pc1 curl -s http://10.1.20.20:30080/api/statu
 
 `client` should be the branch PC's real IP. That works because of `externalTrafficPolicy: Local`.
 
+## Monitoring
+
+![Branch B cut off, seen in Grafana](docs/images/grafana-brb-down.png)
+
+*The HQ to Branch B link is cut: Branch B shows DOWN, its devices turn red, and alerts fire.*
+
+| Box | What it does | Open it |
+|---|---|---|
+| `hq-mon-bb` (Blackbox exporter) | Pings devices and loads the app on request. Sits in HQ VLAN 99, so its checks go through the real routers | |
+| `hq-mon-prom` (Prometheus) | Asks the exporter to check every site's router, switch and PC, and the app, every 15s. Stores the results and checks the alert rules | http://localhost:9090 |
+| `hq-mon-am` (Alertmanager) | Receives alerts and decides who gets told. When a whole site is down it shows 1 alert, not 1 per device | http://localhost:9093 |
+| `hq-mon-graf` (Grafana) | The dashboard. Loaded from `configs/monitoring/grafana/`, so it comes back the same after every deploy | http://localhost:3000/d/netmedic-overview |
+
+Prometheus, Alertmanager and Grafana only use the out-of-band management network, so they keep working when the lab breaks.
+
+| Alert | Fires when (for 30s) |
+|---|---|
+| `SiteUnreachable` | no device at a site answers ping |
+| `HostUnreachable` | one device doesn't answer ping (hidden while its site is `SiteUnreachable`) |
+| `AppDown` | the demo app doesn't load |
+| `ProbeDown` | the Blackbox exporter itself is down |
+
+Check it (after deploying the lab and the app):
+
+~~~bash
+sudo ./scripts/check_phase3.sh            # health check: 13 should pass
+sudo ./scripts/check_phase3.sh --outage   # also cuts HQ <-> Branch B and checks the alert fires (about 3 min)
+~~~
+
+Measured: a cut WAN link fires `SiteUnreachable` in about 55s, and it clears about 20s after BGP comes back.
+
+Break it by hand and watch the dashboard:
+
+~~~bash
+sudo docker exec clab-netmedic-hq-r1 ip link set eth3 down   # cut HQ <-> Branch B
+sudo docker exec clab-netmedic-hq-r1 ip link set eth3 up     # plug it back in (BGP takes 1-2 min)
+~~~
+
 ## Poke around
 
 ```bash
@@ -68,6 +107,7 @@ sudo docker exec clab-netmedic-bra-pc1 ping -c 3 10.3.20.10
 netmedic.clab.yml      the lab: nodes and cables
 configs/<device>/      FRR config for each router/switch (known-good copies)
 configs/common/        shared files (FRR daemons, VLAN setup script)
+configs/monitoring/    Prometheus, alert rules, Alertmanager, Grafana dashboard
 scripts/               check scripts (later: chaos script)
 docs/                  IP plan and design decisions
 diagrams/              topology diagram
