@@ -62,3 +62,15 @@ Why I made each choice in the network lab. One or two lines each.
 - **2 api replicas + /health probes:** if one pod crashes, the other keeps serving, so users don't see an outage. The probes let Kubernetes spot a broken pod, stop sending it traffic and restart it. Those restarts are also what Phase 5 will look for to diagnose a crash loop.
 - **api uses only the Python standard library:** no packages to install, so it starts fast and there's nothing extra to break or patch. It only needs to return a little JSON.
 - **FAIL_MODE=crash hook:** Phase 4's chaos script needs a safe, repeatable way to crash the app on command. Flipping one setting is easier to trigger and undo than editing code.
+
+## Phase 3 decisions
+- **Blackbox exporter inside HQ VLAN 99:** its pings and page loads go through the real switches and routers, so it sees what a user at HQ sees. VLAN 99 is the management VLAN, which is where a monitoring box belongs.
+- **Prometheus, Alertmanager and Grafana on the management network only:** out-of-band monitoring. When I break the lab, the monitoring keeps running and records the outage instead of going down with it.
+- **Probe 3 devices per site (router loopback, switch loopback, user PC):** one failing device is a HostUnreachable; all three failing means the whole site is cut off.
+- **SiteUnreachable = the best result at the site is 0 (`max by (site)`):** if even one device answers, the site isn't cut off.
+- **`for: 30s` on every alert:** one lost ping doesn't wake anyone up; it has to stay broken for 30 seconds.
+- **Inhibit HostUnreachable while SiteUnreachable fires:** one alert per root cause. A cut WAN link gives 1 alert, not 4, so on-call isn't flooded and the Phase 5 engine gets one clear problem to diagnose.
+- **Alertmanager receiver named `incident-engine` with no target yet:** Phase 5 only has to add a webhook URL; the routing is already in place.
+- **Grafana dashboard stored in Git (provisioned), not clicked together:** every fresh deploy comes up with the same dashboard. Grafana keeps no data of its own; it reads Prometheus, so it can be deleted and redeployed anytime.
+- **Pinned image versions (v0.25.0, v3.0.0, v0.27.0, 11.3.0):** the lab behaves the same every time it's deployed, instead of changing when a new `latest` comes out.
+- **Known limitation, one vantage point:** everything is probed from HQ. If HQ's own link breaks, every branch looks down. Real setups probe from several sites so the prober isn't a single point of failure.
