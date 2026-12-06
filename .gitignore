@@ -5,3 +5,4 @@ clab-netmedic/
 __pycache__/
 .venv/
 .env
+logs/
