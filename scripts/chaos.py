@@ -52,12 +52,40 @@ def link_down_is_broken():
     return "UP" not in flags
 
 
+# ---------- Scenario 2: OSPF broken by a bad config change ----------
+# hq-sw1 expects hellos every 10s (the default). Setting 25s on hq-r1 makes
+# hq-sw1 ignore them, so the neighbour drops when the 40s dead timer runs out.
+# Only the running config changes, like someone typing a bad command live.
+def ospf_bad_config_break():
+    lab("hq-r1", "vtysh", "-c", "configure terminal", "-c", "interface eth1",
+        "-c", "ip ospf hello-interval 25")
+
+
+def ospf_bad_config_restore():
+    # The original config sets no timer, so removing ours puts it back exactly.
+    lab("hq-r1", "vtysh", "-c", "configure terminal", "-c", "interface eth1",
+        "-c", "no ip ospf hello-interval")
+
+
+def ospf_bad_config_is_broken():
+    # Checks the config we changed, not the neighbour, so status says BROKEN
+    # right away, even before the neighbour drops.
+    out = lab("hq-r1", "vtysh", "-c", "show ip ospf interface eth1")
+    return "Hello 10s" not in out
+
+
 SCENARIOS = {
     "link-down": {
         "about": "cut the HQ <-> Branch B link (hq-r1 eth3)",
         "break": link_down_break,
         "restore": link_down_restore,
         "is_broken": link_down_is_broken,
+    },
+    "ospf-bad-config": {
+        "about": "wrong OSPF hello timer on hq-r1 eth1 (to hq-sw1)",
+        "break": ospf_bad_config_break,
+        "restore": ospf_bad_config_restore,
+        "is_broken": ospf_bad_config_is_broken,
     },
 }
 
