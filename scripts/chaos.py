@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 LOG_FILE = Path(__file__).resolve().parent.parent / "logs" / "chaos.jsonl"
+KUBECTL = Path(__file__).resolve().parent / "kubectl.sh"
 
 
 def run(cmd):
@@ -21,6 +22,11 @@ def run(cmd):
 def lab(device, *cmd):
     """Run a command inside a lab container, e.g. lab("hq-r1", "ip", "link")."""
     return run(["docker", "exec", f"clab-netmedic-{device}", *cmd])
+
+
+def kubectl(*args):
+    """Run kubectl in the netmedic namespace, through scripts/kubectl.sh."""
+    return run([str(KUBECTL), "-n", "netmedic", *args])
 
 
 def log_event(scenario, action):
@@ -74,6 +80,47 @@ def ospf_bad_config_is_broken():
     return "Hello 10s" not in out
 
 
+# ---------- Scenario 3: pod crash ----------
+# FAIL_MODE=crash makes the api quit as soon as it starts. With the default
+# RollingUpdate, Kubernetes keeps the old pods until a new one is Ready, so
+# nothing breaks (tested Dec 11). Recreate stops all old pods first, so we get
+# a real outage, like a bad release shipped without a safe rollout.
+CRASH_PATCH = {
+    "spec": {
+        "strategy": {"type": "Recreate", "rollingUpdate": None},
+        "template": {"spec": {"containers": [
+            {"name": "api", "env": [{"name": "FAIL_MODE", "value": "crash"}]},
+        ]}},
+    }
+}
+
+# Back to exactly what's in app/api.yaml: FAIL_MODE "none" and the default
+# RollingUpdate strategy (Kubernetes fills in its default settings).
+RESTORE_PATCH = {
+    "spec": {
+        "strategy": {"type": "RollingUpdate", "rollingUpdate": None},
+        "template": {"spec": {"containers": [
+            {"name": "api", "env": [{"name": "FAIL_MODE", "value": "none"}]},
+        ]}},
+    }
+}
+
+
+def pod_crash_break():
+    kubectl("patch", "deployment", "api", "-p", json.dumps(CRASH_PATCH))
+
+
+def pod_crash_restore():
+    kubectl("patch", "deployment", "api", "-p", json.dumps(RESTORE_PATCH))
+
+
+def pod_crash_is_broken():
+    # Checks the setting we changed, not the pods, same idea as scenarios 1-2.
+    dep = json.loads(kubectl("get", "deployment", "api", "-o", "json"))
+    env = dep["spec"]["template"]["spec"]["containers"][0].get("env", [])
+    return any(e["name"] == "FAIL_MODE" and e.get("value") == "crash" for e in env)
+
+
 SCENARIOS = {
     "link-down": {
         "about": "cut the HQ <-> Branch B link (hq-r1 eth3)",
@@ -86,6 +133,12 @@ SCENARIOS = {
         "break": ospf_bad_config_break,
         "restore": ospf_bad_config_restore,
         "is_broken": ospf_bad_config_is_broken,
+    },
+    "pod-crash": {
+        "about": "api pods crash on start (FAIL_MODE=crash, Recreate rollout)",
+        "break": pod_crash_break,
+        "restore": pod_crash_restore,
+        "is_broken": pod_crash_is_broken,
     },
 }
 
