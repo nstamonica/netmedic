@@ -40,7 +40,7 @@ scrape_configs:
     params:
       module: [http_2xx]
     static_configs:
-      - targets: [http://10.1.20.20:30080]
+      - targets: [http://10.1.20.20:30080/api/status]
         labels: {site: hq}
     relabel_configs:
       - source_labels: [__address__]

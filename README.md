@@ -6,6 +6,7 @@ A 3-site network (HQ, Branch A, Branch B) running in Containerlab with FRRouting
 - **Between sites:** eBGP, HQ is the hub
 - **Demo app:** web (nginx) + api (Python) on Kubernetes (kind) at HQ, 10.1.20.20
 - **Monitoring:** Blackbox exporter + Prometheus + Alertmanager + Grafana. Cutting a WAN link fires a `SiteUnreachable` alert
+- **Chaos:** `scripts/chaos.py` breaks 3 things on purpose (a WAN link, OSPF, the app) and puts them back
 - **Plan and reasons:** `docs/ip-plan.md`, `docs/design.md`, `diagrams/topology.md`
 
 ## Run it
@@ -63,7 +64,7 @@ Prometheus, Alertmanager and Grafana only use the out-of-band management network
 |---|---|
 | `SiteUnreachable` | no device at a site answers ping |
 | `HostUnreachable` | one device doesn't answer ping (hidden while its site is `SiteUnreachable`) |
-| `AppDown` | the demo app doesn't load |
+| `AppDown` | the app's `/api/status` doesn't load (checks web → api, not just the front page) |
 | `ProbeDown` | the Blackbox exporter itself is down |
 
 Check it (after deploying the lab and the app):
@@ -81,6 +82,25 @@ Break it by hand and watch the dashboard:
 sudo docker exec clab-netmedic-hq-r1 ip link set eth3 down   # cut HQ <-> Branch B
 sudo docker exec clab-netmedic-hq-r1 ip link set eth3 up     # plug it back in (BGP takes 1-2 min)
 ~~~
+
+## Chaos
+
+`scripts/chaos.py` breaks the lab on purpose and puts it back, so the incident engine has real failures to diagnose.
+
+```bash
+sudo ./scripts/chaos.py list                 # the 3 scenarios
+sudo ./scripts/chaos.py status               # what's broken right now
+sudo ./scripts/chaos.py break link-down      # break one thing (one at a time)
+sudo ./scripts/chaos.py restore link-down    # put it back
+```
+
+| Scenario | What it breaks | Alerts that fire |
+|---|---|---|
+| `link-down` | turns off hq-r1 eth3 (HQ ↔ Branch B) | SiteUnreachable brb |
+| `ospf-bad-config` | wrong OSPF hello timer on hq-r1 eth1 | SiteUnreachable bra + brb, HostUnreachable hq |
+| `pod-crash` | api pods crash on start | AppDown |
+
+Every break and restore is logged to `logs/chaos.jsonl` (UTC) as the answer key for the incident engine.
 
 ## Poke around
 
@@ -108,7 +128,7 @@ netmedic.clab.yml      the lab: nodes and cables
 configs/<device>/      FRR config for each router/switch (known-good copies)
 configs/common/        shared files (FRR daemons, VLAN setup script)
 configs/monitoring/    Prometheus, alert rules, Alertmanager, Grafana dashboard
-scripts/               check scripts (later: chaos script)
+scripts/               check scripts and the chaos script
 docs/                  IP plan and design decisions
 diagrams/              topology diagram
 app/                   demo app: Kubernetes files and api code
