@@ -74,3 +74,27 @@ Why I made each choice in the network lab. One or two lines each.
 - **Grafana dashboard stored in Git (provisioned), not clicked together:** every fresh deploy comes up with the same dashboard. Grafana keeps no data of its own; it reads Prometheus, so it can be deleted and redeployed anytime.
 - **Pinned image versions (v0.25.0, v3.0.0, v0.27.0, 11.3.0):** the lab behaves the same every time it's deployed, instead of changing when a new `latest` comes out.
 - **Known limitation, one vantage point:** everything is probed from HQ. If HQ's own link breaks, every branch looks down. Real setups probe from several sites so the prober isn't a single point of failure.
+
+## Phase 4 decisions
+
+- **A chaos script, not manual commands:** `scripts/chaos.py` breaks and restores each failure the same way every time, so the incident engine can be tested on failures I can repeat.
+- **One table of scenarios:** each scenario has `break`, `restore` and `is_broken`. Adding a new failure means adding one entry.
+- **`status` asks the lab, not a state file:** a file goes stale if someone fixes things by hand. The lab is always right.
+- **One failure at a time:** `break` refuses if something is already broken, so every incident has exactly one cause.
+- **Safe to re-run:** restoring something that isn't broken, or breaking it twice, does nothing.
+- **Ground-truth log:** every break and restore goes to `logs/chaos.jsonl` with a UTC time (the same clock as Prometheus and Alertmanager). Phase 5 checks the engine's answer against it and times it. The log is gitignored.
+- **`is_broken` checks what was changed, not the symptom:** the `UP` flag on hq-r1 eth3, not `operstate` (which also says down if Branch B's side fails); the hello timer, not the OSPF neighbour (so `status` is right before the 40 s dead timer runs out).
+- **OSPF break = hello-timer mismatch on hq-r1 eth1:** the cable stays up, so a simple link check passes and diagnosis has to look at OSPF itself. Running config only, like someone typing a bad command live.
+- **Pod crash uses the Recreate strategy:** with the default RollingUpdate, Kubernetes kept the old pods because the new pod never became Ready, so the bad version never took over (tested Dec 11). Recreate stops the old pods first, like a bad release with no safe rollout.
+- **Restore matches git exactly:** the pod-crash restore sets `FAIL_MODE=none` and RollingUpdate, as in `app/api.yaml`. The pods came back with the same ReplicaSet name, which shows there's no config drift.
+- **The app check goes through the api:** the probe loaded `/`, a static page nginx serves by itself, so a dead api fired no alert. It now loads `/api/status` (web → api). Check what users actually use.
+- **Each failure has its own alert pattern** (input for Phase 5):
+
+  | Scenario | Alerts |
+  |---|---|
+  | link-down | SiteUnreachable brb |
+  | ospf-bad-config | SiteUnreachable bra + brb, HostUnreachable hq |
+  | pod-crash | AppDown hq (the api returns 502 Bad Gateway) |
+
+- **The single vantage point shows up:** the OSPF break makes both branches *look* down, because the Blackbox exporter sits behind hq-sw1. Engine rule: if every branch is down at once, check HQ first.
+- **After a host restart, redeploy:** Docker brings the containers back but not Containerlab's links (hq-r1 said eth3 "does not exist"). Always destroy and deploy.
