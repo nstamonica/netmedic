@@ -7,8 +7,10 @@ route:
   repeat_interval: 1h
 
 receivers:
-  # Phase 5: a webhook to the incident engine goes here.
+    # Phase 5: webhook to the incident engine.
   - name: incident-engine
+    webhook_configs:
+      - url: http://172.30.30.1:8000/alerts
 
 # If a whole site is down, don't also alert on each device in it.
 inhibit_rules:
