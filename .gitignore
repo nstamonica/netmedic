@@ -7,3 +7,5 @@ __pycache__/
 .env
 logs/
 __pycache__/
+.venv/
+data/
