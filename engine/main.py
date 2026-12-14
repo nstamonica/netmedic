@@ -11,8 +11,10 @@ def investigate(incident_id, name, site):
     try:
         if name == "SiteUnreachable":
             cause, evidence = runbooks.diagnose_site_unreachable(site)
+        elif name == "AppDown":
+            cause, evidence = runbooks.diagnose_app_down()
         else:
-            return  # no runbook yet (HostUnreachable, AppDown, ...)
+            return  # no runbook yet (HostUnreachable, ...)
     except Exception as e:
         cause, evidence = f"runbook error: {e}", []
     print(f"DIAGNOSIS #{incident_id}: {cause}")

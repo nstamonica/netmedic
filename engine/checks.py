@@ -23,3 +23,43 @@ def bgp_state(node, neighbor_ip):
     """BGP session state, e.g. 'Established', 'Active', 'Idle'."""
     out = run(node, ["vtysh", "-c", f"show bgp neighbors {neighbor_ip} json"])
     return json.loads(out)[neighbor_ip]["bgpState"]
+
+def kubectl(*args):
+    """Run kubectl inside the kind node."""
+    result = subprocess.run(
+        ["docker", "exec", "hq-k8s-control-plane", "kubectl",
+         "--kubeconfig", "/etc/kubernetes/admin.conf", *args],
+        capture_output=True, text=True, timeout=15,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"kubectl {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def pods(prefix, namespace="netmedic"):
+    """Status of each pod whose name starts with prefix (e.g. 'api-')."""
+    data = json.loads(kubectl("get", "pods", "-n", namespace, "-o", "json"))
+    found = []
+    for p in data["items"]:
+        name = p["metadata"]["name"]
+        if not name.startswith(prefix):
+            continue
+        cs = (p["status"].get("containerStatuses") or [{}])[0]
+        found.append({
+            "name": name,
+            "ready": cs.get("ready", False),
+            "restarts": cs.get("restartCount", 0),
+            "waiting": cs.get("state", {}).get("waiting", {}).get("reason"),
+        })
+    return found
+
+
+def app_http_code():
+    """HTTP status of the app as seen from hq-pc1. '000' means no answer (timeout)."""
+    r = subprocess.run(
+        ["docker", "exec", "clab-netmedic-hq-pc1", "curl", "-s", "-o", "/dev/null",
+         "-w", "%{http_code}", "-m", "5", "http://10.1.20.20:30080/api/status"],
+        capture_output=True, text=True,
+    )
+    return r.stdout.strip() or "000"
+    
