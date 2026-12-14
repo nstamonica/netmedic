@@ -62,4 +62,13 @@ def app_http_code():
         capture_output=True, text=True,
     )
     return r.stdout.strip() or "000"
-    
+
+def ospf_interface(node, ifname):
+    """OSPF timers and how many fully-connected neighbours an interface has."""
+    out = run(node, ["vtysh", "-c", f"show ip ospf interface {ifname} json"])
+    i = json.loads(out)["interfaces"][ifname]
+    return {
+        "hello_s": i["timerMsecs"] // 1000,
+        "dead_s": i["timerDeadSecs"],
+        "neighbors_full": i["nbrAdjacentCount"],
+    }
