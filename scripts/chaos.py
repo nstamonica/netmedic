@@ -113,12 +113,30 @@ def pod_crash_break():
 def pod_crash_restore():
     kubectl("patch", "deployment", "api", "-p", json.dumps(RESTORE_PATCH))
 
-
 def pod_crash_is_broken():
     # Checks the setting we changed, not the pods, same idea as scenarios 1-2.
     dep = json.loads(kubectl("get", "deployment", "api", "-o", "json"))
     env = dep["spec"]["template"]["spec"]["containers"][0].get("env", [])
     return any(e["name"] == "FAIL_MODE" and e.get("value") == "crash" for e in env)
+
+
+# ---------- Scenario 4: BGP neighbour shut ----------
+# Someone shut the Branch B peer for maintenance and forgot to turn it back on.
+# The link stays up, so this must be told apart from link-down.
+def bgp_down_break():
+    lab("hq-r1", "vtysh", "-c", "configure terminal", "-c", "router bgp 65001",
+        "-c", "neighbor 10.255.0.6 shutdown")
+
+
+def bgp_down_restore():
+    lab("hq-r1", "vtysh", "-c", "configure terminal", "-c", "router bgp 65001",
+        "-c", "no neighbor 10.255.0.6 shutdown")
+
+
+def bgp_down_is_broken():
+    # Checks the config we changed, same idea as the other scenarios.
+    out = lab("hq-r1", "vtysh", "-c", "show running-config")
+    return "neighbor 10.255.0.6 shutdown" in out
 
 
 SCENARIOS = {
@@ -139,6 +157,12 @@ SCENARIOS = {
         "break": pod_crash_break,
         "restore": pod_crash_restore,
         "is_broken": pod_crash_is_broken,
+    },
+    "bgp-down": {
+        "about": "BGP peer to Branch B shut on hq-r1 (link stays up)",
+        "break": bgp_down_break,
+        "restore": bgp_down_restore,
+        "is_broken": bgp_down_is_broken,
     },
 }
 
