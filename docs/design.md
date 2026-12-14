@@ -101,10 +101,15 @@ Why I made each choice in the network lab. One or two lines each.
 
 ## Phase 5 decisions
 
-1. Engine runs on the WSL host, not in a container, because ...
-2. An incident = alert fingerprint + start time, because ...
-3. SQLite instead of PostgreSQL, because ...
-4. The webhook replies "ok" right away and runs the checks in the background, because ...
-5. The link-down runbook checks admin state → signal → BGP, in that order, because ...
-6. Found: HostUnreachable alerts get past the inhibit rule because ... For now the engine only diagnoses SiteUnreachable.
-7. First measurement: break → root cause in 69 s. Most of it is ..., so to go faster I'd ...
+1. The engine runs on the WSL host, not in a container. It was the quickest way to get `docker exec` working on the routers. A container would need the Docker socket mounted, which is basically root on the host. I can move it into a container later (with SSH to the routers instead).
+2. An incident = alert fingerprint + start time. Alertmanager resends the same alert, and the fingerprint is the same for every outage of that alert at that site. The start time is what tells two outages apart. The database enforces this with a UNIQUE rule.
+3. SQLite instead of PostgreSQL: one file, no extra container, and plenty for a lab. Easy to swap later.
+4. The webhook replies "ok" right away and runs the checks in the background. If Alertmanager had to wait for slow checks, it could time out and send the alert again. Accept fast, process after.
+5. The link-down runbook checks admin state, then signal, then BGP, in that order, so it reports the root cause and not the symptom. BGP drops because the link is down, not the other way round.
+6. HostUnreachable alerts get past the inhibit rule, because a host alert fires before the site alert exists, so there's nothing to inhibit it yet. For now the engine only diagnoses SiteUnreachable and AppDown and just records HostUnreachable.
+7. First measurement: break to root cause in 69 s. About 58 s of that is detection (probe interval + `for: 30s`), and about 10 s is Alertmanager's `group_wait`. The checks take under 1 s. To go faster I'd shorten those timers, at the cost of more false alarms from short blips.
+8. The OSPF check runs first in the SiteUnreachable runbook. The monitor sits behind hq-sw1, so a break inside HQ makes every branch look down even when their links and BGP are fine. I check from the monitor outward: hq-sw1, hq-r1, WAN link, branch. Before this, an OSPF break was diagnosed as "unknown".
+9. The OSPF hello interval is `timerMsecs`. `timerHelloInMsecs` looks like it, but it's a countdown to the next hello and changes every second.
+10. One OSPF break made 7 incidents (5 HostUnreachable + 2 SiteUnreachable), plus a flap while it recovered. Next improvement: group related alerts into one incident (correlation) and ignore short blips (flap damping).
+11. After adding the OSPF check, I re-ran link-down to make sure it was still diagnosed correctly (regression test). It was, and the evidence now shows OSPF was checked and found fine first.
+12. Pod-crash: a 502 means nginx is up but the api behind it is down. "000" (no answer at all) with healthy pods would point to the network path instead. The runbook checks the pods (cause) before the HTTP code (symptom).
