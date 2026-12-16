@@ -55,6 +55,10 @@ def diagnose_app_down():
     # Decide: causes (pods) before symptoms (HTTP code)
     if not api:
         return "no api pods exist (deployment scaled to 0 or deleted?)", evidence
+    # new: the image can't be downloaded, so the code never even starts
+    elif any(p["waiting"] in ("ErrImagePull", "ImagePullBackOff") for p in api):
+        image = api[0]["image"]
+        return f"api can't start: image {image} can't be pulled (typo in the tag?)", evidence
     elif any(p["waiting"] == "CrashLoopBackOff" for p in api):
         restarts = max(p["restarts"] for p in api)
         return f"api pods crash-looping ({restarts} restarts)", evidence

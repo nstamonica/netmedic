@@ -42,6 +42,7 @@ def pods(prefix, namespace="netmedic"):
         cs = (p["status"].get("containerStatuses") or [{}])[0]
         found.append({
             "name": name,
+            "image": p["spec"]["containers"][0]["image"],
             "ready": cs.get("ready", False),
             "restarts": cs.get("restartCount", 0),
             "waiting": cs.get("state", {}).get("waiting", {}).get("reason"),
