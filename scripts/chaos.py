@@ -179,6 +179,29 @@ def bad_image_tag_is_broken():
     return image == "python:3.12-alpinee"
 
 
+# ---------- Scenario 6: MTU mismatch ----------
+# Someone changed the MTU on one side of the HQ router <-> switch link.
+# Routers only compare MTU while forming an adjacency (in the DBD packets),
+# so a neighbour that's already Full wouldn't notice: clearing the OSPF
+# process makes it form again, and it gets stuck in ExStart. The cable stays
+# up and the timers match, so link and timer checks both pass.
+def mtu_mismatch_break():
+    lab("hq-r1", "ip", "link", "set", "eth1", "mtu", "1500")
+    lab("hq-r1", "vtysh", "-c", "clear ip ospf process")
+
+
+def mtu_mismatch_restore():
+    # 9500 is the Containerlab default, which matches hq-sw1.
+    lab("hq-r1", "ip", "link", "set", "eth1", "mtu", "9500")
+    lab("hq-r1", "vtysh", "-c", "clear ip ospf process")
+
+
+def mtu_mismatch_is_broken():
+    # Checks the setting we changed (the MTU), not the OSPF neighbour.
+    data = json.loads(lab("hq-r1", "ip", "-j", "link", "show", "eth1"))[0]
+    return data["mtu"] == 1500
+
+
 SCENARIOS = {
     "link-down": {
         "about": "cut the HQ <-> Branch B link (hq-r1 eth3)",
@@ -209,6 +232,12 @@ SCENARIOS = {
         "break": bad_image_tag_break,
         "restore": bad_image_tag_restore,
         "is_broken": bad_image_tag_is_broken,
+    },
+    "mtu-mismatch": {
+        "about": "hq-r1 eth1 MTU 1500 vs hq-sw1 9500 (OSPF stuck in ExStart)",
+        "break": mtu_mismatch_break,
+        "restore": mtu_mismatch_restore,
+        "is_broken": mtu_mismatch_is_broken,
     },
 }
 
