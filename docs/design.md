@@ -113,3 +113,7 @@ Why I made each choice in the network lab. One or two lines each.
 10. One OSPF break made 7 incidents (5 HostUnreachable + 2 SiteUnreachable), plus a flap while it recovered. Next improvement: group related alerts into one incident (correlation) and ignore short blips (flap damping).
 11. After adding the OSPF check, I re-ran link-down to make sure it was still diagnosed correctly (regression test). It was, and the evidence now shows OSPF was checked and found fine first.
 12. Pod-crash: a 502 means nginx is up but the api behind it is down. "000" (no answer at all) with healthy pods would point to the network path instead. The runbook checks the pods (cause) before the HTTP code (symptom).
+
+## Phase 5b decisions
+
+- **bgp-down:** fires the same alert as link-down (SiteUnreachable brb). The runbook tells them apart by checking the interface first (it's up), then BGP (`adminShutDown: true`), so it reports "shut by an admin" instead of just "down". Who caused it changes the fix.
