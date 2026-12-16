@@ -60,13 +60,15 @@ def app_http_code():
     return r.stdout.strip() or "000"
 
 def ospf_interface(node, ifname):
-    """OSPF timers and how many fully-connected neighbours an interface has."""
+    """OSPF timers, MTU, and how many neighbours an interface sees vs. has fully connected."""
     out = run(node, ["vtysh", "-c", f"show ip ospf interface {ifname} json"])
     i = json.loads(out)["interfaces"][ifname]
     return {
         "hello_s": i["timerMsecs"] // 1000,
         "dead_s": i["timerDeadSecs"],
         "neighbors_full": i["nbrAdjacentCount"],
+        "mtu": i["mtuBytes"],
+        "neighbors_seen": i["nbrCount"],
     }
 
 def bgp_neighbor(node, neighbor_ip):

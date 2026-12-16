@@ -81,5 +81,7 @@ def check_hq_ospf():
         return f"OSPF down: hello timer mismatch on hq-r1 eth1 ({r1['hello_s']}s vs hq-sw1 {sw1['hello_s']}s)", evidence
     elif r1["dead_s"] != sw1["dead_s"]:
         return f"OSPF down: dead timer mismatch on hq-r1 eth1 ({r1['dead_s']}s vs hq-sw1 {sw1['dead_s']}s)", evidence
+    elif r1["mtu"] != sw1["mtu"]:
+        return f"OSPF stuck in ExStart: MTU mismatch on hq-r1 eth1 ({r1['mtu']} vs hq-sw1 {sw1['mtu']})", evidence
     else:
         return "OSPF down between hq-r1 and hq-sw1 (timers match, cause unknown)", evidence
