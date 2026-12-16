@@ -139,6 +139,46 @@ def bgp_down_is_broken():
     return "neighbor 10.255.0.6 shutdown" in out
 
 
+# ---------- Scenario 5: bad image tag ----------
+# A release shipped with a typo in the image tag (alpinee), so Kubernetes
+# can't pull the image. Recreate for the same reason as pod-crash: with
+# RollingUpdate the old pods keep serving and nothing breaks.
+BAD_IMAGE_PATCH = {
+    "spec": {
+        "strategy": {"type": "Recreate", "rollingUpdate": None},
+        "template": {"spec": {"containers": [
+            {"name": "api", "image": "python:3.12-alpinee"},
+        ]}},
+    }
+}
+
+# Back to exactly what's in app/api.yaml: the real image tag and the default
+# RollingUpdate strategy.
+BAD_IMAGE_RESTORE_PATCH = {
+    "spec": {
+        "strategy": {"type": "RollingUpdate", "rollingUpdate": None},
+        "template": {"spec": {"containers": [
+            {"name": "api", "image": "python:3.12-alpine"},
+        ]}},
+    }
+}
+
+
+def bad_image_tag_break():
+    kubectl("patch", "deployment", "api", "-p", json.dumps(BAD_IMAGE_PATCH))
+
+
+def bad_image_tag_restore():
+    kubectl("patch", "deployment", "api", "-p", json.dumps(BAD_IMAGE_RESTORE_PATCH))
+
+
+def bad_image_tag_is_broken():
+    # Checks the image we changed, not the pods, same idea as the other scenarios.
+    dep = json.loads(kubectl("get", "deployment", "api", "-o", "json"))
+    image = dep["spec"]["template"]["spec"]["containers"][0]["image"]
+    return image == "python:3.12-alpinee"
+
+
 SCENARIOS = {
     "link-down": {
         "about": "cut the HQ <-> Branch B link (hq-r1 eth3)",
@@ -163,6 +203,12 @@ SCENARIOS = {
         "break": bgp_down_break,
         "restore": bgp_down_restore,
         "is_broken": bgp_down_is_broken,
+    },
+    "bad-image-tag": {
+        "about": "api image tag typo (python:3.12-alpinee), Recreate rollout",
+        "break": bad_image_tag_break,
+        "restore": bad_image_tag_restore,
+        "is_broken": bad_image_tag_is_broken,
     },
 }
 
