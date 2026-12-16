@@ -19,11 +19,6 @@ def interface(node, ifname):
     return {"admin_up": "UP" in data["flags"], "oper": data["operstate"]}
 
 
-def bgp_state(node, neighbor_ip):
-    """BGP session state, e.g. 'Established', 'Active', 'Idle'."""
-    out = run(node, ["vtysh", "-c", f"show bgp neighbors {neighbor_ip} json"])
-    return json.loads(out)[neighbor_ip]["bgpState"]
-
 def kubectl(*args):
     """Run kubectl inside the kind node."""
     result = subprocess.run(
@@ -71,4 +66,14 @@ def ospf_interface(node, ifname):
         "hello_s": i["timerMsecs"] // 1000,
         "dead_s": i["timerDeadSecs"],
         "neighbors_full": i["nbrAdjacentCount"],
+    }
+
+def bgp_neighbor(node, neighbor_ip):
+    """BGP peer state, whether an admin shut it, and why it last reset."""
+    out = run(node, ["vtysh", "-c", f"show bgp neighbors {neighbor_ip} json"])
+    n = json.loads(out)[neighbor_ip]
+    return {
+        "state": n["bgpState"],
+        "admin_shutdown": n.get("adminShutDown", False),
+        "last_reset": n.get("lastResetDueTo", "never"),
     }

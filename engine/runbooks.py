@@ -26,7 +26,7 @@ def diagnose_site_unreachable(site):
     evidence.append(f"hq-r1 {ifname}: {iface}")
 
     # 2. Check BGP
-    bgp = checks.bgp_state("hq-r1", link["neighbor"])
+    bgp = checks.bgp_neighbor("hq-r1", link["neighbor"])
     evidence.append(f"BGP to {link['neighbor']}: {bgp}")
 
     # 3. Decide, lowest layer first (cause before symptom)
@@ -34,8 +34,10 @@ def diagnose_site_unreachable(site):
         return f"link down: hq-r1 {ifname} was shut", evidence
     elif iface["oper"] != "UP":
         return f"link down: hq-r1 {ifname} has no signal (cable or far end)", evidence
-    elif bgp != "Established":
-        return f"BGP session to {site} down ({bgp})", evidence
+    elif bgp["admin_shutdown"]:
+        return f"BGP peer to {site} was shut by an admin (neighbor {link['neighbor']} shutdown)", evidence
+    elif bgp["state"] != "Established":
+        return f"BGP session to {site} down ({bgp['state']}, last reset: {bgp['last_reset']})", evidence
     else:
         return "unknown", evidence
 
