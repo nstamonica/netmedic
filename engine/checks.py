@@ -80,3 +80,22 @@ def bgp_neighbor(node, neighbor_ip):
         "admin_shutdown": n.get("adminShutDown", False),
         "last_reset": n.get("lastResetDueTo", "never"),
     }
+
+
+def firewall_drops(node):
+    """FORWARD rules that DROP or REJECT: destination, action and the full rule. [] if no iptables."""
+    if not run(node, ["sh", "-c", "command -v iptables || true"]).strip():
+        return []
+    drops = []
+    # -S prints each rule on one line, the way you'd type it: "-A FORWARD -d 10.3.0.0/16 -j DROP"
+    for line in run(node, ["iptables", "-S", "FORWARD"]).splitlines():
+        parts = line.split()
+        if parts[:2] != ["-A", "FORWARD"] or "-j" not in parts:
+            continue
+        action = parts[parts.index("-j") + 1]
+        if action not in ("DROP", "REJECT"):
+            continue
+        # No -d means the rule matches every destination
+        dest = parts[parts.index("-d") + 1] if "-d" in parts else "0.0.0.0/0"
+        drops.append({"dest": dest, "action": action, "rule": line})
+    return drops

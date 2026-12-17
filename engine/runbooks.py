@@ -1,9 +1,11 @@
+import ipaddress
+
 from engine import checks
 
 # How HQ reaches each branch (from your IP plan)
 WAN = {
-    "bra": {"interface": "eth2", "neighbor": "10.255.0.2"},
-    "brb": {"interface": "eth3", "neighbor": "10.255.0.6"},
+    "bra": {"interface": "eth2", "neighbor": "10.255.0.2", "prefix": "10.2.0.0/16"},
+    "brb": {"interface": "eth3", "neighbor": "10.255.0.6", "prefix": "10.3.0.0/16"},
 }
 
 
@@ -29,7 +31,11 @@ def diagnose_site_unreachable(site):
     bgp = checks.bgp_neighbor("hq-r1", link["neighbor"])
     evidence.append(f"BGP to {link['neighbor']}: {bgp}")
 
-    # 3. Decide, lowest layer first (cause before symptom)
+    # 3. Check the firewall on hq-r1
+    drops = checks.firewall_drops("hq-r1")
+    evidence.append(f"hq-r1 firewall drops: {drops}")
+
+    # 4. Decide, lowest layer first (cause before symptom)
     if not iface["admin_up"]:
         return f"link down: hq-r1 {ifname} was shut", evidence
     elif iface["oper"] != "UP":
@@ -38,6 +44,12 @@ def diagnose_site_unreachable(site):
         return f"BGP peer to {site} was shut by an admin (neighbor {link['neighbor']} shutdown)", evidence
     elif bgp["state"] != "Established":
         return f"BGP session to {site} down ({bgp['state']}, last reset: {bgp['last_reset']})", evidence
+    # new: routing works, but a firewall rule drops everything going to the site
+    elif any(ipaddress.ip_network(link["prefix"]).subnet_of(ipaddress.ip_network(r["dest"]))
+             for r in drops):
+        rule = next(r["rule"] for r in drops
+                    if ipaddress.ip_network(link["prefix"]).subnet_of(ipaddress.ip_network(r["dest"])))
+        return f"firewall on hq-r1 drops all traffic to {site} ({rule})", evidence
     else:
         return "unknown", evidence
 
