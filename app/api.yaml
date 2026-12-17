@@ -26,10 +26,18 @@ spec:
           volumeMounts:
             - name: code
               mountPath: /app
+            - name: data
+              mountPath: /data
       volumes:
         - name: code
           configMap:
             name: api-code
+        # Request log disk: RAM only (tmpfs), capped at 20Mi, so filling it
+        # gives "No space left on device" and can never touch the real disk.
+        - name: data
+          emptyDir:
+            medium: Memory
+            sizeLimit: 20Mi
 ---
 apiVersion: v1
 kind: Service
