@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,9 +25,9 @@ def lab(device, *cmd):
     return run(["docker", "exec", f"clab-netmedic-{device}", *cmd])
 
 
-def kubectl(*args):
-    """Run kubectl in the netmedic namespace, through scripts/kubectl.sh."""
-    return run([str(KUBECTL), "-n", "netmedic", *args])
+def kubectl(*args, namespace="netmedic"):
+    """Run kubectl in a namespace (netmedic unless told otherwise), through scripts/kubectl.sh."""
+    return run([str(KUBECTL), "-n", namespace, *args])
 
 
 def log_event(scenario, action):
@@ -231,6 +232,45 @@ def firewall_block_is_broken():
     return "-A FORWARD -d 10.3.0.0/16 -j DROP" in out.splitlines()
 
 
+# ---------- Scenario 8: DNS failure ----------
+# Cluster DNS (CoreDNS) goes down. Nothing breaks at first: running pods
+# already know the addresses. nginx only looks up "api" when it starts, so
+# once the web pods restart (like after a node reboot) it fails with
+# "host not found in upstream api" and crash-loops.
+def wait_for_no_coredns_pods():
+    # CoreDNS keeps answering for 5s after it's told to stop (lameduck in its
+    # Corefile), so web pods restarted too soon could still resolve api.
+    for _ in range(60):
+        if not kubectl("get", "pods", "-l", "k8s-app=kube-dns", "-o", "name",
+                       namespace="kube-system"):
+            return
+        time.sleep(1)
+    sys.exit("coredns pods still running after 60s; run restore dns-failure to undo")
+
+
+def dns_failure_break():
+    kubectl("scale", "deployment", "coredns", "--replicas=0", namespace="kube-system")
+    wait_for_no_coredns_pods()
+    kubectl("delete", "pods", "-l", "app=web")
+
+
+def dns_failure_restore():
+    kubectl("scale", "deployment", "coredns", "--replicas=2", namespace="kube-system")
+    # Wait until DNS answers again: web restarted before that just crashes again.
+    kubectl("rollout", "status", "deployment/coredns", "--timeout=90s",
+            namespace="kube-system")
+    # Deleting the pods (not rollout restart) skips the CrashLoopBackOff wait
+    # and leaves the deployment exactly as in app/web.yaml.
+    kubectl("delete", "pods", "-l", "app=web")
+
+
+def dns_failure_is_broken():
+    # Checks the setting we changed (desired replicas), not the web pods.
+    dep = json.loads(kubectl("get", "deployment", "coredns", "-o", "json",
+                             namespace="kube-system"))
+    return dep["spec"]["replicas"] == 0
+
+
 SCENARIOS = {
     "link-down": {
         "about": "cut the HQ <-> Branch B link (hq-r1 eth3)",
@@ -273,6 +313,12 @@ SCENARIOS = {
         "break": firewall_block_break,
         "restore": firewall_block_restore,
         "is_broken": firewall_block_is_broken,
+    },
+    "dns-failure": {
+        "about": "CoreDNS scaled to 0, web pods restarted (nginx can't resolve api)",
+        "break": dns_failure_break,
+        "restore": dns_failure_restore,
+        "is_broken": dns_failure_is_broken,
     },
 }
 
