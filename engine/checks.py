@@ -109,3 +109,41 @@ def coredns():
         # Kubernetes leaves readyReplicas out when none are ready
         "ready": dep["status"].get("readyReplicas", 0),
     }
+
+
+# Runs inside an api pod (the image has Python) and prints one line of JSON.
+DISK_SCRIPT = """
+import json, os
+try:
+    s = os.statvfs("/data")
+    size, free = s.f_blocks * s.f_frsize, s.f_bavail * s.f_frsize
+    files = [(e.stat().st_size, e.name) for e in os.scandir("/data") if e.is_file()]
+    big, name = max(files, default=(0, None))
+    print(json.dumps({"used_pct": round(100 * (size - free) / size) if size else 0,
+                      "size_mib": round(size / 2**20, 1),
+                      "biggest_file": name, "biggest_mib": round(big / 2**20, 1)}))
+except OSError as e:
+    print(json.dumps({"error": str(e)}))
+"""
+
+
+def api_disk(namespace="netmedic"):
+    """/data usage in each api pod: used percent, size and the biggest file."""
+    data = json.loads(kubectl("get", "pods", "-n", namespace, "-l", "app=api", "-o", "json"))
+    found = []
+    for p in data["items"]:
+        name = p["metadata"]["name"]
+        cs = (p["status"].get("containerStatuses") or [{}])[0]
+        if "running" not in cs.get("state", {}):
+            # Can't look inside a container that isn't running (crash loop, bad image)
+            found.append({"pod": name, "error": "container not running"})
+            continue
+        try:
+            out = kubectl("exec", "-n", namespace, name, "--", "python3", "-c", DISK_SCRIPT)
+        except RuntimeError as e:
+            # The container stopped between "get pods" and exec (e.g. crash loop).
+            # The message repeats the whole script, so keep only kubectl's error.
+            found.append({"pod": name, "error": str(e).split("failed: ", 1)[-1]})
+            continue
+        found.append({"pod": name, **json.loads(out)})
+    return found

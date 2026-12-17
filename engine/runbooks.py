@@ -65,6 +65,8 @@ def diagnose_app_down():
     evidence.append(f"HTTP from hq-pc1: {code}")
     dns = checks.coredns()
     evidence.append(f"CoreDNS: {dns}")
+    disks = checks.api_disk()
+    evidence.append(f"api disk: {disks}")
 
     # Decide: causes (pods) before symptoms (HTTP code)
     if not api:
@@ -80,6 +82,10 @@ def diagnose_app_down():
         return f"api pods crash-looping ({restarts} restarts)", evidence
     elif not any(p["ready"] for p in web):
         return "web (nginx) pod not ready", evidence
+    elif code == "500" and any(d.get("used_pct", 0) >= 95 for d in disks):
+        full = next(d for d in disks if d.get("used_pct", 0) >= 95)
+        return (f"api disk full: /data at {full['used_pct']}% on {full['pod']} "
+                f"(biggest file: {full['biggest_file']}, {full['biggest_mib']} MiB)"), evidence
     elif code == "000":
         return "app unreachable: pods healthy, check the network path (hq-sw1 / VLAN 20)", evidence
     else:
