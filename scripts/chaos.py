@@ -202,6 +202,35 @@ def mtu_mismatch_is_broken():
     return data["mtu"] == 1500
 
 
+# ---------- Scenario 7: firewall block ----------
+# Someone meant to block Branch B's guest VLAN (10.3.30.0/24) but typed /16,
+# which blocks all of Branch B. The link and BGP stay up: BGP to 10.255.0.6
+# is hq-r1's own traffic, not forwarded, so only traffic to the site dies.
+# A lab rebuild gives a fresh container without iptables, so break installs it.
+def hq_r1_has_iptables():
+    # "|| true" so a missing iptables gives empty output instead of an error
+    # (lab() stops the whole script on any error).
+    return lab("hq-r1", "sh", "-c", "command -v iptables || true") != ""
+
+
+def firewall_block_break():
+    if not hq_r1_has_iptables():
+        lab("hq-r1", "apk", "add", "--no-cache", "iptables")
+    lab("hq-r1", "iptables", "-I", "FORWARD", "-d", "10.3.0.0/16", "-j", "DROP")
+
+
+def firewall_block_restore():
+    lab("hq-r1", "iptables", "-D", "FORWARD", "-d", "10.3.0.0/16", "-j", "DROP")
+
+
+def firewall_block_is_broken():
+    # Checks the rule we added. No iptables means no rule, so not broken.
+    if not hq_r1_has_iptables():
+        return False
+    out = lab("hq-r1", "iptables", "-S", "FORWARD")
+    return "-A FORWARD -d 10.3.0.0/16 -j DROP" in out.splitlines()
+
+
 SCENARIOS = {
     "link-down": {
         "about": "cut the HQ <-> Branch B link (hq-r1 eth3)",
@@ -238,6 +267,12 @@ SCENARIOS = {
         "break": mtu_mismatch_break,
         "restore": mtu_mismatch_restore,
         "is_broken": mtu_mismatch_is_broken,
+    },
+    "firewall-block": {
+        "about": "DROP rule on hq-r1 for 10.3.0.0/16 (meant the 10.3.30.0/24 guest VLAN)",
+        "break": firewall_block_break,
+        "restore": firewall_block_restore,
+        "is_broken": firewall_block_is_broken,
     },
 }
 
