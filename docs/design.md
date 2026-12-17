@@ -92,8 +92,8 @@ Why I made each choice in the network lab. One or two lines each.
 
   | Scenario | Alerts |
   |---|---|
-  | link-down | SiteUnreachable brb |
-  | ospf-bad-config | SiteUnreachable bra + brb, HostUnreachable hq |
+  | link-down | SiteUnreachable brb, HostUnreachable brb |
+  | ospf-bad-config | SiteUnreachable bra + brb, HostUnreachable bra + brb + hq |
   | pod-crash | AppDown hq (the api returns 502 Bad Gateway) |
 
 - **The single vantage point shows up:** the OSPF break makes both branches *look* down, because the Blackbox exporter sits behind hq-sw1. Engine rule: if every branch is down at once, check HQ first.
@@ -117,3 +117,40 @@ Why I made each choice in the network lab. One or two lines each.
 ## Phase 5b decisions
 
 - **bgp-down:** fires the same alert as link-down (SiteUnreachable brb). The runbook tells them apart by checking the interface first (it's up), then BGP (`adminShutDown: true`), so it reports "shut by an admin" instead of just "down". Who caused it changes the fix.
+- **bgp-down changes the fix:** the peer was shut on purpose, so the fix is turning it back on, not chasing a cable.
+- **bad-image-tag uses Recreate on purpose:** with RollingUpdate, the old pods keep serving while the new ones can't pull their image, so nothing breaks.
+- **That's what safe rollouts are for:** RollingUpdate is what keeps a bad image from taking the app down. The chaos turns it off to get a real outage.
+- **The image comes from the pod spec, not the status:** the status can be missing while the image is still being pulled. The spec always shows what was asked for, typo included.
+- **Both pull errors count:** `ErrImagePull` is the first failure and `ImagePullBackOff` is the wait before the next try. Same cause.
+- **An unplanned test passed:** after a lab rebuild, before the app was redeployed, incident #30 (AppDown, Dec 16) was diagnosed "no api pods exist". No chaos scenario caused it, and the answer was still right.
+- **mtu-mismatch is checked after the timers:** a timer mismatch stops OSPF at the first stage (hellos). An MTU mismatch stops it later, in ExStart, when the routers swap database descriptions. The runbook checks in the same order.
+- **mtu-mismatch signature:** the neighbour is seen (`nbrCount` 1) but never gets to Full (`nbrAdjacentCount` 0).
+- **The mtu-mismatch chaos clears the OSPF process:** MTU is only compared while a neighbourship is forming. A neighbour that's already Full never notices the change.
+- **firewall-block story:** someone meant to block Branch B's guest VLAN (10.3.30.0/24) but typed /16, which blocks all of Branch B.
+- **BGP stays up during firewall-block:** BGP is hq-r1's own traffic, so iptables handles it in INPUT/OUTPUT. The DROP rule is in FORWARD, which only sees traffic passing through.
+- **Only blame a rule that covers the whole site:** the runbook uses `subnet_of`, not `overlaps`. A correct guest-only rule overlaps Branch B, but it can't make the whole site unreachable.
+- **The firewall-block chaos installs iptables if it's missing:** a lab rebuild gives a fresh hq-r1 without it.
+- **dns-failure is silent at first:** with CoreDNS at 0, nothing broke until a pod restarted. nginx looks up "api" only once, when it starts.
+- **That's a monitoring gap:** no alert fired while DNS was down, only for the outage later. A direct CoreDNS alert would catch it sooner.
+- **The dns-failure break waits for CoreDNS to be fully gone:** CoreDNS keeps answering for 5 s after it's told to stop (`lameduck`), so web pods restarted too soon could still find the api.
+- **The dns-failure restore waits for CoreDNS to be ready:** web restarted before DNS answers just crashes again.
+- **The dns-failure restore deletes the web pods, not `rollout restart`:** the deployment stays exactly as in git, like the Phase 4 rule "Restore matches git exactly".
+- **DNS comes right after "no api pods" in the app runbook:** every pod depends on DNS, so it's the lowest layer.
+- **disk-full uses a 20Mi in-memory disk:** `/data` is a tmpfs (`medium: Memory`), so filling it never touches the real disk. Writing past 20Mi gives "No space left on device", and the pod isn't evicted (tested Dec 16).
+- **disk-full is "up but broken":** `/health` never writes, so the pods stay Ready while users get 500s. Kubernetes' health checks can say "fine" when the app isn't.
+- **The disk-full chaos has two guards:** break refuses unless `/data` is a tmpfs in every api pod, and `dd` can't write more than 25 MiB.
+- **The disk-full chaos rotates the log:** on a full tmpfs, appends to the existing log still worked, because its last 4 KiB page had room. A new file needs a new page, so the 500s start right away.
+- **Only blame the disk on a 500:** a full disk makes the api answer 500. "000" means no answer at all, which points to the network instead.
+- **The disk check survives a pod dying mid-check:** that pod is recorded as an error instead of crashing the runbook.
+- **Alert patterns of the new scenarios** (as the engine recorded them, host alerts included):
+
+  | Scenario | Alerts |
+  |---|---|
+  | bgp-down | SiteUnreachable brb, HostUnreachable brb (same alerts as link-down) |
+  | bad-image-tag | AppDown hq (502: nginx is up, the api isn't) |
+  | mtu-mismatch | SiteUnreachable bra + brb, HostUnreachable hq (both branches look down, like ospf-bad-config) |
+  | firewall-block | SiteUnreachable brb, HostUnreachable brb (same alerts as link-down) |
+  | dns-failure | AppDown hq (000: nginx itself is down, so nothing answers) |
+  | disk-full | AppDown hq (500: everything is up, but the api answers with an error) |
+
+- **Before and after each new branch:** three scenarios ran once before their runbook branch existed, then again after. bad-image-tag went from "unknown" (#31) to the right cause (#32). dns-failure went from the symptom, "web (nginx) pod not ready" (#52), to the cause (#53). disk-full went from "unknown" (#54) to the right cause (#55).
