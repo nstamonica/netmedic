@@ -30,6 +30,12 @@ def kubectl(*args, namespace="netmedic"):
     return run([str(KUBECTL), "-n", namespace, *args])
 
 
+def try_kubectl(*args, namespace="netmedic"):
+    """Like kubectl(), but returns None if the command fails instead of stopping the script."""
+    result = subprocess.run([str(KUBECTL), "-n", namespace, *args], capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def log_event(scenario, action):
     """Add one line to logs/chaos.jsonl: the ground truth for Phase 5."""
     LOG_FILE.parent.mkdir(exist_ok=True)
@@ -271,6 +277,57 @@ def dns_failure_is_broken():
     return dep["spec"]["replicas"] == 0
 
 
+# ---------- Scenario 9: disk full ----------
+# The api logs every request to /data/requests.log. /data is a 20Mi in-memory
+# volume (tmpfs, see app/api.yaml), so this never touches the real disk.
+# Once it's full, /api/status answers 500, but /health doesn't write, so the
+# pods stay Ready: up, but broken.
+def api_pods():
+    return kubectl("get", "pods", "-l", "app=api",
+                   "-o", "jsonpath={.items[*].metadata.name}").split()
+
+
+def data_is_tmpfs(pod):
+    # /proc/mounts lines look like: "tmpfs /data tmpfs rw,size=20480k 0 0"
+    mounts = kubectl("exec", pod, "--", "cat", "/proc/mounts")
+    return any(line.split()[1:3] == ["/data", "tmpfs"] for line in mounts.splitlines())
+
+
+def disk_full_break():
+    pods = api_pods()
+    if not pods:
+        sys.exit("no api pods to fill")
+    # Guard 1: only ever fill a tmpfs. Without the /data volume (app not
+    # redeployed yet), dd would write into the container's own filesystem,
+    # which is the real disk. Checks every pod before filling any.
+    not_tmpfs = [p for p in pods if not data_is_tmpfs(p)]
+    if not_tmpfs:
+        sys.exit(f"/data isn't a tmpfs in {', '.join(not_tmpfs)}; redeploy the app first")
+    for pod in pods:
+        # 1. Remove the old rotated log first: if mv replaced it after dd, its
+        #    space would be freed and the app could write again.
+        # 2. Guard 2: count=25 caps dd at 25 MiB, whatever happens. dd ends with
+        #    "No space left on device" (that's the point), hence "; true".
+        # 3. Rotate the log: its last 4 KiB page still has room, so appends would
+        #    keep working for ~70 lines. A new file needs a new page: none left.
+        kubectl("exec", pod, "--", "sh", "-c",
+                "rm -f /data/requests.log.1; "
+                "dd if=/dev/zero of=/data/filler bs=1M count=25 2>/dev/null; "
+                "mv /data/requests.log /data/requests.log.1 2>/dev/null; true")
+
+
+def disk_full_restore():
+    for pod in api_pods():
+        kubectl("exec", pod, "--", "rm", "-f", "/data/filler")
+
+
+def disk_full_is_broken():
+    # Checks what we changed (the filler file). A pod we can't exec into
+    # (e.g. during pod-crash) can't be checked, so it counts as not filled.
+    return any(try_kubectl("exec", pod, "--", "test", "-e", "/data/filler") is not None
+               for pod in api_pods())
+
+
 SCENARIOS = {
     "link-down": {
         "about": "cut the HQ <-> Branch B link (hq-r1 eth3)",
@@ -319,6 +376,12 @@ SCENARIOS = {
         "break": dns_failure_break,
         "restore": dns_failure_restore,
         "is_broken": dns_failure_is_broken,
+    },
+    "disk-full": {
+        "about": "api /data (20Mi in-memory volume) filled in every api pod",
+        "break": disk_full_break,
+        "restore": disk_full_restore,
+        "is_broken": disk_full_is_broken,
     },
 }
 
