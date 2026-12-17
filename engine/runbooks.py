@@ -63,10 +63,14 @@ def diagnose_app_down():
     evidence.append(f"api pods: {api}")
     evidence.append(f"web pods: {web}")
     evidence.append(f"HTTP from hq-pc1: {code}")
+    dns = checks.coredns()
+    evidence.append(f"CoreDNS: {dns}")
 
     # Decide: causes (pods) before symptoms (HTTP code)
     if not api:
         return "no api pods exist (deployment scaled to 0 or deleted?)", evidence
+    elif dns["ready"] == 0:
+        return "cluster DNS (CoreDNS) is down: pods can't look up each other, so nginx can't find the api", evidence
     # new: the image can't be downloaded, so the code never even starts
     elif any(p["waiting"] in ("ErrImagePull", "ImagePullBackOff") for p in api):
         image = api[0]["image"]

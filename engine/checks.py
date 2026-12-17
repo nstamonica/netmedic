@@ -99,3 +99,13 @@ def firewall_drops(node):
         dest = parts[parts.index("-d") + 1] if "-d" in parts else "0.0.0.0/0"
         drops.append({"dest": dest, "action": action, "rule": line})
     return drops
+
+
+def coredns():
+    """Cluster DNS: how many CoreDNS pods are wanted vs. ready."""
+    dep = json.loads(kubectl("get", "deployment", "coredns", "-n", "kube-system", "-o", "json"))
+    return {
+        "desired": dep["spec"]["replicas"],
+        # Kubernetes leaves readyReplicas out when none are ready
+        "ready": dep["status"].get("readyReplicas", 0),
+    }
